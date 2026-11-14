@@ -1,0 +1,38 @@
+# Copies the Homebrew cask that each exodus release attaches (exodus.rb) into
+# Casks/. Runs hourly and on demand:
+#   gh workflow run update.yml --repo exodushost/homebrew-tap
+name: Update casks
+on:
+  schedule:
+    - cron: "17 * * * *"
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: update
+jobs:
+  exodus:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Fetch exodus.rb from the latest release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p Casks
+          gh release download --repo exodushost/exodus --pattern exodus.rb --dir "$RUNNER_TEMP" --clobber
+          ruby -c "$RUNNER_TEMP/exodus.rb"
+          grep -q 'url "https://github.com/exodushost/exodus/releases/download/' "$RUNNER_TEMP/exodus.rb"
+          cp "$RUNNER_TEMP/exodus.rb" Casks/exodus.rb
+      - name: Commit
+        run: |
+          git add Casks
+          if git diff --cached --quiet; then
+            echo "exodus.rb is up to date"
+            exit 0
+          fi
+          version="$(sed -n 's/^  version "\(.*\)"$/\1/p' Casks/exodus.rb)"
+          git config user.name "exodus.host releases"
+          git config user.email "support@exodus.host"
+          git commit -m "exodus $version"
+          git push
